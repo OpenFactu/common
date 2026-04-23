@@ -44,6 +44,7 @@ export function useDocument({
   const [series, setSeries] = useState<any[]>([]);
   const [periods, setPeriods] = useState<any[]>([]);
   const [taxGroups, setTaxGroups] = useState<any[]>([]);
+  const [internalOrders, setInternalOrders] = useState<any[]>([]);
   const [mappedPrices, setMappedPrices] = useState<Record<string, number>>({});
   const [seriesError, setSeriesError] = useState<string | null>(null);
   const [mastersLoading, setMastersLoading] = useState(false);
@@ -57,22 +58,24 @@ export function useDocument({
 
   const fetchMasters = useCallback(async () => {
     try {
-      const [sRes, pRes, bpRes, iRes, wRes, tRes] = await Promise.all([
+      const [sRes, pRes, bpRes, iRes, wRes, tRes, ioRes] = await Promise.all([
         fetch('/api/series', { headers }),
         fetch('/api/periods', { headers }),
         fetch('/api/partners', { headers }),
         fetch('/api/items', { headers }),
         fetch('/api/warehouses', { headers }),
         fetch('/api/taxes', { headers }),
+        fetch('/api/internal-orders', { headers }),
       ]);
 
-      const [sData, pData, bpData, iData, wData, tData] = await Promise.all([
+      const [sData, pData, bpData, iData, wData, tData, ioData] = await Promise.all([
         sRes.json(),
         pRes.json(),
         bpRes.json(),
         iRes.json(),
         wRes.json(),
         tRes.json(),
+        ioRes.json(),
       ]);
 
       const sList = (Array.isArray(sData) ? sData : []).filter((x: any) => {
@@ -91,6 +94,7 @@ export function useDocument({
       setPartners(Array.isArray(bpData) ? bpData : []);
       setItems(Array.isArray(iData) ? iData : []);
       setTaxGroups(Array.isArray(tData) ? tData : []);
+      setInternalOrders(Array.isArray(ioData) ? ioData : []);
       const wList = Array.isArray(wData) ? wData : [];
       setWarehouses(wList);
 
@@ -166,6 +170,25 @@ export function useDocument({
     if (partnerId) fetchPartnerPrices();
   }, [partnerId, partners, token, tenantId]);
 
+  // Auto-fill de datos fiscales al seleccionar partner.
+  // Sobreescribe SIEMPRE — al cambiar de partner, los campos reflejan los
+  // defaults del nuevo. Si el nuevo partner no tiene default para un campo,
+  // ese campo se vacía (no se queda con el anterior).
+  useEffect(() => {
+    if (!partnerId) return;
+    const p: any = partners.find((x: any) => x.id === partnerId);
+    if (!p) return;
+
+    setPluginData((prev) => ({
+      ...prev,
+      __fiscal_documentTypeId: p.defaultDocumentTypeId || '',
+      __fiscal_paymentMethodId: p.defaultPaymentMethodId || '',
+      __fiscal_paymentTermId: p.defaultPaymentTermId || '',
+    }));
+
+    setWithholdingRate(p.defaultWithholdingRate ? Number(p.defaultWithholdingRate) : 0);
+  }, [partnerId, partners]);
+
   const addLine = (defaults: any = {}) => {
     // Evitar que el objeto Event pase como defaults si se usa onClick={addLine}
     const cleanDefaults =
@@ -203,6 +226,12 @@ export function useDocument({
         newLines[index].taxGroupId = selectedItem.taxGroupId || '';
         newLines[index].uomId = selectedItem.uomId || '';
         newLines[index].uomFactor = 1;
+        // Si el artículo tiene almacén/ubicación por defecto, ganan.
+        // El usuario los puso explícitamente en la ficha del artículo por
+        // algo; si no los quiere para esta línea puede cambiarlos a mano.
+        const it: any = selectedItem as any;
+        if (it.defaultWarehouseId) newLines[index].warehouseId = it.defaultWarehouseId;
+        if (it.defaultZoneId) newLines[index].zoneId = it.defaultZoneId;
       }
     }
     setLines(newLines);
@@ -218,19 +247,48 @@ export function useDocument({
     setLines(lines.filter((_, i) => i !== index));
   };
 
-  const subtotal = lines.reduce(
-    (acc, curr) => acc + Number(curr.quantity || 0) * Number(curr.price || 0),
-    0,
-  );
+  // Retención a nivel documento (la cabecera la setea el componente consumidor).
+  const [withholdingRate, setWithholdingRate] = useState<number>(0);
+  const [withholdingAmount, setWithholdingAmount] = useState<number>(0);
 
-  const taxTotal = lines.reduce((acc, curr) => {
-    const lineSubtotal = Number(curr.quantity || 0) * Number(curr.price || 0);
-    const taxGroup = taxGroups.find((t) => t.id === curr.taxGroupId);
-    const rate = taxGroup ? Number(taxGroup.rate) : 0;
-    return acc + lineSubtotal * (rate / 100);
-  }, 0);
+  // Cálculo de totales línea a línea — mismas fórmulas que DocumentEngine en
+  // backend para que el preview cuadre con lo que se guarda.
+  const computeLine = (line: DocumentLine): {
+    neto: number;
+    tax: number;
+    withholding: number;
+  } => {
+    const bruto = Number(line.quantity || 0) * Number(line.price || 0);
+    const discRate = Number(line.discountRate || 0);
+    const discAmt = Number(line.discountAmount || 0);
+    const discount = discAmt > 0 ? discAmt : (bruto * discRate) / 100;
+    const neto = bruto - discount;
+    const explicitRate = line.taxRate != null ? Number(line.taxRate) : null;
+    const taxGroup = taxGroups.find((t) => t.id === line.taxGroupId);
+    const rate = explicitRate != null ? explicitRate : taxGroup ? Number(taxGroup.rate) : 0;
+    const tax = (neto * rate) / 100;
+    const whAmt = Number(line.withholdingAmount || 0);
+    const whRate = Number(line.withholdingRate || 0);
+    const withholding = whAmt > 0 ? whAmt : (neto * whRate) / 100;
+    return { neto, tax, withholding };
+  };
 
-  const total = subtotal + taxTotal;
+  let subtotal = 0;
+  let taxTotal = 0;
+  let lineWithholdingSum = 0;
+  for (const line of lines) {
+    const a = computeLine(line);
+    subtotal += a.neto;
+    taxTotal += a.tax;
+    lineWithholdingSum += a.withholding;
+  }
+  const docWh =
+    withholdingAmount > 0
+      ? withholdingAmount
+      : withholdingRate > 0
+        ? (subtotal * withholdingRate) / 100
+        : lineWithholdingSum;
+  const total = subtotal + taxTotal - docWh;
 
   const canRead = permissions?.read ?? true;
   const canWrite = permissions?.write ?? true;
@@ -318,6 +376,8 @@ export function useDocument({
       canWrite,
       canDelete,
       pluginData,
+      withholdingRate,
+      withholdingAmount,
     },
     setState: {
       setPartnerId,
@@ -328,9 +388,11 @@ export function useDocument({
       setLines,
       setPluginField,
       setPluginData,
+      setWithholdingRate,
+      setWithholdingAmount,
     },
-    masters: { partners, items, warehouses, series, periods, taxGroups },
+    masters: { partners, items, warehouses, series, periods, taxGroups, internalOrders },
     actions: { addLine, updateLine, updateLineFields, removeLine, submitDocument },
-    computations: { subtotal, taxTotal, total },
+    computations: { subtotal, taxTotal, total, withholdingAmount: docWh },
   };
 }
