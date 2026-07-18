@@ -7,6 +7,7 @@ function useDocument({ token, tenantId, docType, apiEndpoint, permissions, }) {
     const [partnerId, setPartnerId] = (0, react_1.useState)('');
     const [warehouseId, setWarehouseId] = (0, react_1.useState)('');
     const [seriesId, setSeriesId] = (0, react_1.useState)('');
+    const [manualNumber, setManualNumber] = (0, react_1.useState)('');
     const [periodId, setPeriodId] = (0, react_1.useState)('');
     const [date, setDate] = (0, react_1.useState)(new Date().toISOString().split('T')[0]);
     const [lines, setLines] = (0, react_1.useState)([]);
@@ -250,6 +251,9 @@ function useDocument({ token, tenantId, docType, apiEndpoint, permissions, }) {
     const canRead = permissions?.read ?? true;
     const canWrite = permissions?.write ?? true;
     const canDelete = permissions?.delete ?? true;
+    // Serie manual: el número de documento lo teclea el usuario.
+    const selectedSeries = series.find((s) => s.id === seriesId);
+    const isManualSeries = selectedSeries?.numberingMode === 'MANUAL';
     const [pluginData, setPluginData] = (0, react_1.useState)({});
     const setPluginField = (fieldName, value) => {
         setPluginData((prev) => ({ ...prev, [fieldName]: value }));
@@ -268,6 +272,14 @@ function useDocument({ token, tenantId, docType, apiEndpoint, permissions, }) {
             throw new Error('Debes seleccionar un periodo contable válido.');
         if (lines.length === 0)
             throw new Error('El documento no tiene líneas.');
+        // Serie manual: exigir un número de documento válido (entero positivo).
+        let manualDocNum;
+        if (isManualSeries) {
+            manualDocNum = Number(manualNumber);
+            if (manualNumber === '' || !Number.isInteger(manualDocNum) || manualDocNum <= 0) {
+                throw new Error('Debes indicar un número de documento válido (entero positivo).');
+            }
+        }
         // Batches validation
         for (const [idx, line] of lines.entries()) {
             const item = items.find((i) => i.id === line.itemId);
@@ -290,6 +302,7 @@ function useDocument({ token, tenantId, docType, apiEndpoint, permissions, }) {
                     date,
                     warehouseId,
                     lines,
+                    ...(manualDocNum !== undefined ? { docNum: manualDocNum } : {}),
                     ...pluginData,
                     ...extraBody,
                 }),
@@ -309,6 +322,8 @@ function useDocument({ token, tenantId, docType, apiEndpoint, permissions, }) {
             partnerId,
             warehouseId,
             seriesId,
+            manualNumber,
+            isManualSeries,
             periodId,
             date,
             lines,
@@ -327,6 +342,7 @@ function useDocument({ token, tenantId, docType, apiEndpoint, permissions, }) {
             setPartnerId,
             setWarehouseId,
             setSeriesId,
+            setManualNumber,
             setPeriodId,
             setDate,
             setLines,

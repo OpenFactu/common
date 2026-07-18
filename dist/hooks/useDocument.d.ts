@@ -27,6 +27,8 @@ export declare function useDocument({ token, tenantId, docType, apiEndpoint, per
         partnerId: string;
         warehouseId: string;
         seriesId: string;
+        manualNumber: string;
+        isManualSeries: boolean;
         periodId: string;
         date: string;
         lines: DocumentLine[];
@@ -45,6 +47,7 @@ export declare function useDocument({ token, tenantId, docType, apiEndpoint, per
         setPartnerId: import("react").Dispatch<import("react").SetStateAction<string>>;
         setWarehouseId: import("react").Dispatch<import("react").SetStateAction<string>>;
         setSeriesId: import("react").Dispatch<import("react").SetStateAction<string>>;
+        setManualNumber: import("react").Dispatch<import("react").SetStateAction<string>>;
         setPeriodId: import("react").Dispatch<import("react").SetStateAction<string>>;
         setDate: import("react").Dispatch<import("react").SetStateAction<string>>;
         setLines: import("react").Dispatch<import("react").SetStateAction<DocumentLine[]>>;

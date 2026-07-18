@@ -32,6 +32,7 @@ export function useDocument({
   const [partnerId, setPartnerId] = useState('');
   const [warehouseId, setWarehouseId] = useState('');
   const [seriesId, setSeriesId] = useState('');
+  const [manualNumber, setManualNumber] = useState('');
   const [periodId, setPeriodId] = useState('');
   const [date, setDate] = useState(new Date().toISOString().split('T')[0]);
   const [lines, setLines] = useState<DocumentLine[]>([]);
@@ -294,6 +295,10 @@ export function useDocument({
   const canWrite = permissions?.write ?? true;
   const canDelete = permissions?.delete ?? true;
 
+  // Serie manual: el número de documento lo teclea el usuario.
+  const selectedSeries = series.find((s: any) => s.id === seriesId);
+  const isManualSeries = selectedSeries?.numberingMode === 'MANUAL';
+
   const [pluginData, setPluginData] = useState<Record<string, any>>({});
 
   const setPluginField = (fieldName: string, value: any) => {
@@ -316,6 +321,15 @@ export function useDocument({
     if (!seriesId) throw new Error('Debes seleccionar una serie de numeración operativa.');
     if (!periodId) throw new Error('Debes seleccionar un periodo contable válido.');
     if (lines.length === 0) throw new Error('El documento no tiene líneas.');
+
+    // Serie manual: exigir un número de documento válido (entero positivo).
+    let manualDocNum: number | undefined;
+    if (isManualSeries) {
+      manualDocNum = Number(manualNumber);
+      if (manualNumber === '' || !Number.isInteger(manualDocNum) || manualDocNum <= 0) {
+        throw new Error('Debes indicar un número de documento válido (entero positivo).');
+      }
+    }
 
     // Batches validation
     for (const [idx, line] of lines.entries()) {
@@ -344,6 +358,7 @@ export function useDocument({
           date,
           warehouseId,
           lines,
+          ...(manualDocNum !== undefined ? { docNum: manualDocNum } : {}),
           ...pluginData,
           ...extraBody,
         }),
@@ -365,6 +380,8 @@ export function useDocument({
       partnerId,
       warehouseId,
       seriesId,
+      manualNumber,
+      isManualSeries,
       periodId,
       date,
       lines,
@@ -383,6 +400,7 @@ export function useDocument({
       setPartnerId,
       setWarehouseId,
       setSeriesId,
+      setManualNumber,
       setPeriodId,
       setDate,
       setLines,
