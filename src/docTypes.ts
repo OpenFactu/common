@@ -15,7 +15,18 @@ export const DocType = {
   PurchaseDeliveryNote: 'PDN',
   PurchaseInvoice: 'PINV',
 } as const;
-export type DocType = (typeof DocType)[keyof typeof DocType];
+
+/** Unión cerrada de los 6 tipos core. Para código que necesita exhaustividad. */
+export type KnownDocType = (typeof DocType)[keyof typeof DocType];
+
+/**
+ * Tipo de documento ABIERTO: los 6 códigos core con autocompletado, más
+ * cualquier otro código string registrado en runtime (nuevos tipos core como
+ * 'SQ', o tipos aportados por plugins vía DocumentRegistry). El truco
+ * `(string & {})` conserva el autocompletado de los literales conocidos.
+ * Retrocompatible: todo código escrito contra la unión cerrada sigue compilando.
+ */
+export type DocType = KnownDocType | (string & {});
 
 export const ALL_DOC_TYPES: readonly DocType[] = [
   DocType.SalesOrder,
@@ -59,6 +70,64 @@ export const DocSide = {
 } as const;
 export type DocSide = (typeof DocSide)[keyof typeof DocSide];
 
+// --- Registro runtime de metadatos por tipo (tipos abiertos) ---
+
+/**
+ * Metadatos de un tipo de documento registrado en runtime. Para los 6 core
+ * el registro viene pre-sembrado; el servidor lo alimenta desde su
+ * DocumentRegistry y la web desde GET /api/documents/types, de forma que
+ * `decomposeDocType`/`isSaleDoc`/`getDocTypeLabel` funcionen también para
+ * tipos nuevos (ej. 'SQ') o aportados por plugins.
+ */
+export interface DocTypeMeta {
+  docType: DocType;
+  kind: DocKind;
+  side: DocSide;
+  label?: string;
+  labelPlural?: string;
+  route?: string;
+  apiEndpoint?: string;
+}
+
+const docTypeMetaRegistry = new Map<string, DocTypeMeta>();
+
+// Sembrado perezoso de los 6 core: DOC_TYPE_ROUTES / DOC_TYPE_API_ENDPOINTS
+// se declaran más abajo en este módulo, así que no se puede poblar el Map en
+// la evaluación inicial sin caer en la TDZ.
+let coreMetaSeeded = false;
+function ensureCoreMetaSeeded(): void {
+  if (coreMetaSeeded) return;
+  coreMetaSeeded = true;
+  for (const dt of ALL_DOC_TYPES) {
+    if (docTypeMetaRegistry.has(dt)) continue;
+    docTypeMetaRegistry.set(dt, {
+      docType: dt,
+      kind: dt === 'SO' || dt === 'PO' ? 'order' : dt === 'SDN' || dt === 'PDN' ? 'deliveryNote' : 'invoice',
+      side: dt.startsWith('S') ? 'sale' : 'purchase',
+      label: DOC_TYPE_LABELS[dt],
+      route: DOC_TYPE_ROUTES[dt],
+      apiEndpoint: DOC_TYPE_API_ENDPOINTS[dt],
+    });
+  }
+}
+
+/** Registra (o sobreescribe) los metadatos de un tipo de documento. */
+export function registerDocTypeMeta(meta: DocTypeMeta): void {
+  ensureCoreMetaSeeded();
+  docTypeMetaRegistry.set(meta.docType, meta);
+}
+
+export function getDocTypeMeta(dt: DocType): DocTypeMeta | undefined {
+  ensureCoreMetaSeeded();
+  return docTypeMetaRegistry.get(dt);
+}
+
+/** Etiqueta legible: estático → registro runtime → el propio código. */
+export function getDocTypeLabel(dt: DocType): string {
+  ensureCoreMetaSeeded();
+  return DOC_TYPE_LABELS[dt] ?? docTypeMetaRegistry.get(dt)?.label ?? dt;
+}
+
 export function decomposeDocType(dt: DocType): { kind: DocKind; side: DocSide } {
   switch (dt) {
     case 'SO':
@@ -74,8 +143,15 @@ export function decomposeDocType(dt: DocType): { kind: DocKind; side: DocSide } 
     case 'PINV':
       return { kind: 'invoice', side: 'purchase' };
   }
+  // Tipo abierto: primero el registro runtime, después heurística documentada
+  // (S* → venta, P* → compra; kind 'order' por defecto).
+  ensureCoreMetaSeeded();
+  const meta = docTypeMetaRegistry.get(dt);
+  if (meta) return { kind: meta.kind, side: meta.side };
+  return { kind: 'order', side: dt.startsWith('P') ? 'purchase' : 'sale' };
 }
 
+/** Solo compone los 6 tipos core (order/deliveryNote/invoice × sale/purchase). */
 export function composeDocType(kind: DocKind, side: DocSide): DocType {
   if (kind === 'order') return side === 'sale' ? 'SO' : 'PO';
   if (kind === 'deliveryNote') return side === 'sale' ? 'SDN' : 'PDN';
@@ -83,11 +159,15 @@ export function composeDocType(kind: DocKind, side: DocSide): DocType {
 }
 
 export function isSaleDoc(dt: DocType): boolean {
-  return dt === 'SO' || dt === 'SDN' || dt === 'SINV';
+  if (dt === 'SO' || dt === 'SDN' || dt === 'SINV') return true;
+  ensureCoreMetaSeeded();
+  return docTypeMetaRegistry.get(dt)?.side === 'sale';
 }
 
 export function isPurchaseDoc(dt: DocType): boolean {
-  return dt === 'PO' || dt === 'PDN' || dt === 'PINV';
+  if (dt === 'PO' || dt === 'PDN' || dt === 'PINV') return true;
+  ensureCoreMetaSeeded();
+  return docTypeMetaRegistry.get(dt)?.side === 'purchase';
 }
 
 // --- Estados de documento ---

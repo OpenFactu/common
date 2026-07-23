@@ -8,6 +8,9 @@
  */
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.ItemTraceability = exports.DOC_TYPE_API_ENDPOINTS = exports.DOC_TYPE_ROUTES = exports.DocStatus = exports.DocSide = exports.DocKind = exports.DOC_TYPE_BREADCRUMBS = exports.DOC_TYPE_LABELS = exports.ALL_DOC_TYPES = exports.DocType = void 0;
+exports.registerDocTypeMeta = registerDocTypeMeta;
+exports.getDocTypeMeta = getDocTypeMeta;
+exports.getDocTypeLabel = getDocTypeLabel;
 exports.decomposeDocType = decomposeDocType;
 exports.composeDocType = composeDocType;
 exports.isSaleDoc = isSaleDoc;
@@ -55,6 +58,42 @@ exports.DocSide = {
     Sale: 'sale',
     Purchase: 'purchase',
 };
+const docTypeMetaRegistry = new Map();
+// Sembrado perezoso de los 6 core: DOC_TYPE_ROUTES / DOC_TYPE_API_ENDPOINTS
+// se declaran más abajo en este módulo, así que no se puede poblar el Map en
+// la evaluación inicial sin caer en la TDZ.
+let coreMetaSeeded = false;
+function ensureCoreMetaSeeded() {
+    if (coreMetaSeeded)
+        return;
+    coreMetaSeeded = true;
+    for (const dt of exports.ALL_DOC_TYPES) {
+        if (docTypeMetaRegistry.has(dt))
+            continue;
+        docTypeMetaRegistry.set(dt, {
+            docType: dt,
+            kind: dt === 'SO' || dt === 'PO' ? 'order' : dt === 'SDN' || dt === 'PDN' ? 'deliveryNote' : 'invoice',
+            side: dt.startsWith('S') ? 'sale' : 'purchase',
+            label: exports.DOC_TYPE_LABELS[dt],
+            route: exports.DOC_TYPE_ROUTES[dt],
+            apiEndpoint: exports.DOC_TYPE_API_ENDPOINTS[dt],
+        });
+    }
+}
+/** Registra (o sobreescribe) los metadatos de un tipo de documento. */
+function registerDocTypeMeta(meta) {
+    ensureCoreMetaSeeded();
+    docTypeMetaRegistry.set(meta.docType, meta);
+}
+function getDocTypeMeta(dt) {
+    ensureCoreMetaSeeded();
+    return docTypeMetaRegistry.get(dt);
+}
+/** Etiqueta legible: estático → registro runtime → el propio código. */
+function getDocTypeLabel(dt) {
+    ensureCoreMetaSeeded();
+    return exports.DOC_TYPE_LABELS[dt] ?? docTypeMetaRegistry.get(dt)?.label ?? dt;
+}
 function decomposeDocType(dt) {
     switch (dt) {
         case 'SO':
@@ -70,7 +109,15 @@ function decomposeDocType(dt) {
         case 'PINV':
             return { kind: 'invoice', side: 'purchase' };
     }
+    // Tipo abierto: primero el registro runtime, después heurística documentada
+    // (S* → venta, P* → compra; kind 'order' por defecto).
+    ensureCoreMetaSeeded();
+    const meta = docTypeMetaRegistry.get(dt);
+    if (meta)
+        return { kind: meta.kind, side: meta.side };
+    return { kind: 'order', side: dt.startsWith('P') ? 'purchase' : 'sale' };
 }
+/** Solo compone los 6 tipos core (order/deliveryNote/invoice × sale/purchase). */
 function composeDocType(kind, side) {
     if (kind === 'order')
         return side === 'sale' ? 'SO' : 'PO';
@@ -79,10 +126,16 @@ function composeDocType(kind, side) {
     return side === 'sale' ? 'SINV' : 'PINV';
 }
 function isSaleDoc(dt) {
-    return dt === 'SO' || dt === 'SDN' || dt === 'SINV';
+    if (dt === 'SO' || dt === 'SDN' || dt === 'SINV')
+        return true;
+    ensureCoreMetaSeeded();
+    return docTypeMetaRegistry.get(dt)?.side === 'sale';
 }
 function isPurchaseDoc(dt) {
-    return dt === 'PO' || dt === 'PDN' || dt === 'PINV';
+    if (dt === 'PO' || dt === 'PDN' || dt === 'PINV')
+        return true;
+    ensureCoreMetaSeeded();
+    return docTypeMetaRegistry.get(dt)?.side === 'purchase';
 }
 // --- Estados de documento ---
 exports.DocStatus = {

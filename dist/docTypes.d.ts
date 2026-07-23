@@ -13,7 +13,16 @@ export declare const DocType: {
     readonly PurchaseDeliveryNote: "PDN";
     readonly PurchaseInvoice: "PINV";
 };
-export type DocType = (typeof DocType)[keyof typeof DocType];
+/** Unión cerrada de los 6 tipos core. Para código que necesita exhaustividad. */
+export type KnownDocType = (typeof DocType)[keyof typeof DocType];
+/**
+ * Tipo de documento ABIERTO: los 6 códigos core con autocompletado, más
+ * cualquier otro código string registrado en runtime (nuevos tipos core como
+ * 'SQ', o tipos aportados por plugins vía DocumentRegistry). El truco
+ * `(string & {})` conserva el autocompletado de los literales conocidos.
+ * Retrocompatible: todo código escrito contra la unión cerrada sigue compilando.
+ */
+export type DocType = KnownDocType | (string & {});
 export declare const ALL_DOC_TYPES: readonly DocType[];
 export declare const DOC_TYPE_LABELS: Record<DocType, string>;
 export declare const DOC_TYPE_BREADCRUMBS: Record<DocType, string>;
@@ -28,10 +37,32 @@ export declare const DocSide: {
     readonly Purchase: "purchase";
 };
 export type DocSide = (typeof DocSide)[keyof typeof DocSide];
+/**
+ * Metadatos de un tipo de documento registrado en runtime. Para los 6 core
+ * el registro viene pre-sembrado; el servidor lo alimenta desde su
+ * DocumentRegistry y la web desde GET /api/documents/types, de forma que
+ * `decomposeDocType`/`isSaleDoc`/`getDocTypeLabel` funcionen también para
+ * tipos nuevos (ej. 'SQ') o aportados por plugins.
+ */
+export interface DocTypeMeta {
+    docType: DocType;
+    kind: DocKind;
+    side: DocSide;
+    label?: string;
+    labelPlural?: string;
+    route?: string;
+    apiEndpoint?: string;
+}
+/** Registra (o sobreescribe) los metadatos de un tipo de documento. */
+export declare function registerDocTypeMeta(meta: DocTypeMeta): void;
+export declare function getDocTypeMeta(dt: DocType): DocTypeMeta | undefined;
+/** Etiqueta legible: estático → registro runtime → el propio código. */
+export declare function getDocTypeLabel(dt: DocType): string;
 export declare function decomposeDocType(dt: DocType): {
     kind: DocKind;
     side: DocSide;
 };
+/** Solo compone los 6 tipos core (order/deliveryNote/invoice × sale/purchase). */
 export declare function composeDocType(kind: DocKind, side: DocSide): DocType;
 export declare function isSaleDoc(dt: DocType): boolean;
 export declare function isPurchaseDoc(dt: DocType): boolean;
