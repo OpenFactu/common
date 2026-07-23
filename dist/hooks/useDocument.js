@@ -280,10 +280,17 @@ function useDocument({ token, tenantId, docType, apiEndpoint, permissions, }) {
                 throw new Error('Debes indicar un número de documento válido (entero positivo).');
             }
         }
-        // Batches validation
+        // Batches validation — solo aplica a tipos que mueven stock. El
+        // stockAction viene del meta-registro runtime (sembrado desde el
+        // DocumentRegistry del servidor); si el tipo no está registrado, se
+        // conserva el comportamiento histórico (solo PO/SO exentos).
+        const meta = (0, docTypes_1.getDocTypeMeta)(docType);
+        const movesStock = meta?.stockAction
+            ? meta.stockAction !== 'NONE'
+            : docType !== 'PO' && docType !== 'SO';
         for (const [idx, line] of lines.entries()) {
             const item = items.find((i) => i.id === line.itemId);
-            if (item && item.manageBy !== 'N' && docType !== 'PO' && docType !== 'SO') {
+            if (item && item.manageBy !== 'N' && movesStock) {
                 const totalBatched = (line.batchDetails || []).reduce((acc, curr) => acc + Number(curr.quantity), 0);
                 if (totalBatched < Number(line.quantity)) {
                     throw new Error(`Línea ${idx + 1}: Faltan lotes/trazabilidad por asignar (${Number(line.quantity) - totalBatched} pendientes).`);

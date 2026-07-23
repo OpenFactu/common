@@ -77,6 +77,7 @@ function ensureCoreMetaSeeded() {
             label: exports.DOC_TYPE_LABELS[dt],
             route: exports.DOC_TYPE_ROUTES[dt],
             apiEndpoint: exports.DOC_TYPE_API_ENDPOINTS[dt],
+            stockAction: dt === 'SO' || dt === 'PO' ? 'NONE' : dt === 'SDN' || dt === 'SINV' ? 'OUT' : 'IN',
         });
     }
 }

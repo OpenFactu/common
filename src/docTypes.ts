@@ -87,6 +87,9 @@ export interface DocTypeMeta {
   labelPlural?: string;
   route?: string;
   apiEndpoint?: string;
+  /** Movimiento de stock del tipo. 'NONE' exime de validaciones de
+   *  trazabilidad/lotes (pedidos, presupuestos...). */
+  stockAction?: 'IN' | 'OUT' | 'NONE';
 }
 
 const docTypeMetaRegistry = new Map<string, DocTypeMeta>();
@@ -107,6 +110,8 @@ function ensureCoreMetaSeeded(): void {
       label: DOC_TYPE_LABELS[dt],
       route: DOC_TYPE_ROUTES[dt],
       apiEndpoint: DOC_TYPE_API_ENDPOINTS[dt],
+      stockAction:
+        dt === 'SO' || dt === 'PO' ? 'NONE' : dt === 'SDN' || dt === 'SINV' ? 'OUT' : 'IN',
     });
   }
 }

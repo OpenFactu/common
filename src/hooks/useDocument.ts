@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { DocType, isPurchaseDoc } from '../docTypes';
+import { DocType, isPurchaseDoc, getDocTypeMeta } from '../docTypes';
 
 export interface DocumentLine {
   id?: string;
@@ -331,10 +331,17 @@ export function useDocument({
       }
     }
 
-    // Batches validation
+    // Batches validation — solo aplica a tipos que mueven stock. El
+    // stockAction viene del meta-registro runtime (sembrado desde el
+    // DocumentRegistry del servidor); si el tipo no está registrado, se
+    // conserva el comportamiento histórico (solo PO/SO exentos).
+    const meta = getDocTypeMeta(docType);
+    const movesStock = meta?.stockAction
+      ? meta.stockAction !== 'NONE'
+      : docType !== 'PO' && docType !== 'SO';
     for (const [idx, line] of lines.entries()) {
       const item = items.find((i) => i.id === line.itemId);
-      if (item && item.manageBy !== 'N' && docType !== 'PO' && docType !== 'SO') {
+      if (item && item.manageBy !== 'N' && movesStock) {
         const totalBatched = (line.batchDetails || []).reduce(
           (acc: number, curr: any) => acc + Number(curr.quantity),
           0,

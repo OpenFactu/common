@@ -52,6 +52,9 @@ export interface DocTypeMeta {
     labelPlural?: string;
     route?: string;
     apiEndpoint?: string;
+    /** Movimiento de stock del tipo. 'NONE' exime de validaciones de
+     *  trazabilidad/lotes (pedidos, presupuestos...). */
+    stockAction?: 'IN' | 'OUT' | 'NONE';
 }
 /** Registra (o sobreescribe) los metadatos de un tipo de documento. */
 export declare function registerDocTypeMeta(meta: DocTypeMeta): void;
